@@ -1,36 +1,36 @@
 import scalapb.compiler.Version.scalapbVersion
 
-scalaVersion := "2.13.11"
+scalaVersion := "2.13.18"
 
-crossScalaVersions := Seq("2.12.18", "2.13.11", "3.3.0")
+crossScalaVersions := Seq("2.12.21", "2.13.18", "3.3.9")
 
 ThisBuild / organization := "com.thesamet.scalapb"
 
 name := "scalapb-json4s"
 
-ThisBuild / scalacOptions ++= Seq("-deprecation") ++ {
-  CrossVersion.partialVersion(scalaVersion.value) match {
-    case Some((2, v)) if v <= 11 => List("-target:jvm-1.7")
-    case _                       => Nil
-  }
-}
+ThisBuild / scalacOptions ++= Seq("-deprecation")
 
-ThisBuild / publishTo := sonatypePublishToBundle.value
+val javaRelease = settingKey[String]("Minimum Java runtime and API version")
+javaRelease := (if (scalaBinaryVersion.value == "3") "11" else "8")
+scalacOptions += s"-release:${javaRelease.value}"
+javacOptions ++= Seq("--release", javaRelease.value)
+
+val protobufJava = "com.google.protobuf" % "protobuf-java" % "4.36.2"
 
 libraryDependencies ++= Seq(
   "com.thesamet.scalapb" %% "scalapb-runtime" % scalapbVersion,
   "com.thesamet.scalapb" %% "scalapb-runtime" % scalapbVersion % "protobuf,test",
-  "org.scalatest" %% "scalatest" % "3.2.16" % "test",
-  "org.scalatestplus" %% "scalacheck-1-16" % "3.2.14.0" % "test",
-  "com.google.protobuf" % "protobuf-java-util" % "3.21.12" % "test",
-  "com.google.protobuf" % "protobuf-java" % "3.21.12" % "protobuf",
-  "org.json4s" %% "json4s-jackson-core" % "4.0.6"
+  "org.scalatest" %% "scalatest" % "3.2.20" % "test",
+  "org.scalatestplus" %% "scalacheck-1-19" % "3.2.20.0" % "test",
+  "com.google.protobuf" % "protobuf-java-util" % protobufJava.revision % "test",
+  protobufJava % "protobuf",
+  "io.github.json4s" %% "json4s-jackson-core" % "4.1.1"
 )
 
 lazy val root = (project in file("."))
   .settings(
     inConfig(Test)(sbtprotoc.ProtocPlugin.protobufConfigSettings),
-    PB.protocVersion := "3.11.4",
+    PB.protocVersion := protobufJava.revision,
     Compile / PB.targets := Nil,
     Test / PB.targets := Seq(
       PB.gens.java -> (Test / sourceManaged).value,
@@ -39,6 +39,7 @@ lazy val root = (project in file("."))
     compileOrder := CompileOrder.JavaThenScala
   )
 
+// Last published release on master's 1.0 line (available for every Scala version).
 mimaPreviousArtifacts := Set(
-  "com.thesamet.scalapb" %% "scalapb-json4s" % "0.11.0"
+  "com.thesamet.scalapb" %% "scalapb-json4s" % "1.0.0-alpha.2"
 )

@@ -596,7 +596,9 @@ class JsonFormatSpec
     assertRejects("optionalUint64", "1234567890123456789012345")
     assertRejects("optionalUint64", "-1")
 
-    assertAccepts("optionalBool", "true")
+    JsonFormat
+      .fromJsonString[TestAllTypes]("""{"optionalBool":true}""")
+      .optionalBool must be(Some(true))
     assertRejects("optionalBool", "1")
     assertRejects("optionalBool", "0")
 
@@ -678,12 +680,69 @@ class JsonFormatSpec
     assertParse("""{"@type": "foo"}""", MyTest())
   }
 
-  "booleans" should "be accepted as string" in new DefaultParserContext {
-    // Java does it
-    val optBoolTrue = """{"optBool": "true"}"""
-    val optBoolFalse = """{"optBool": "false"}"""
-    assertParse(optBoolTrue, MyTest(optBool = Some(true)))
-    assertParse(optBoolFalse, MyTest(optBool = Some(false)))
+  "duplicate JSON fields" should "reject repeated names and proto-name aliases" in {
+    for (
+      json <- Seq(
+        """{"hello":"first","hello":"second"}""",
+        """{"optMessage":{},"opt_message":{}}""",
+        """{"opt_message":{},"optMessage":{}}""",
+        """{"primitiveSequence":[],"primitive_sequence":[]}"""
+      )
+    ) {
+      intercept[JsonFormatException](JsonFormat.fromJsonString[MyTest](json))
+      intercept[JsonFormatException](
+        new Parser().ignoringUnknownFields.fromJsonString[MyTest](json)
+      )
+    }
+    JsonFormat.fromJsonString[MyTest]("""{"hello":"ok","foobar":2}""") must be(
+      MyTest(hello = Some("ok"), foobar = Some(2))
+    )
+  }
+
+  "ignored unknown enum names" should "drop collection elements and map entries like Java" in {
+    val json =
+      """{"repEnum":["V1","MISSING","V2"],"intToEnum":{"1":"V1","2":"MISSING"}}"""
+    val parser = new Parser().ignoringUnknownFields
+    val proto2 = parser.fromJsonString[MyTest](json)
+    proto2.repEnum must be(Seq(MyEnum.V1, MyEnum.V2))
+    proto2.intToEnum must be(Map(1 -> MyEnum.V1))
+    val proto3 = parser.fromJsonString[MyTest3](json)
+    proto3.repEnum.map(_.value) must be(Seq(1, 2))
+    proto3.intToEnum.map { case (k, v) => k -> v.value } must be(Map(1 -> 1))
+    for (
+      message <- Seq(MyTest.toJavaProto(proto2), MyTest3.toJavaProto(proto3))
+    ) {
+      val builder = message.newBuilderForType()
+      JavaJsonFormat.parser().ignoringUnknownFields().merge(json, builder)
+      builder.build() must be(message)
+    }
+    parser.fromJsonString[MyTest3]("""{"optEnum":"MISSING"}""") must be(
+      MyTest3()
+    )
+    parser.fromJsonString[MyTest]("""{"optEnum":"MISSING"}""") must be(MyTest())
+    intercept[JsonFormatException](new Parser().fromJsonString[MyTest](json))
+    intercept[JsonFormatException](new Parser().fromJsonString[MyTest3](json))
+    parser
+      .fromJsonString[MyTest3]("""{"repEnum":[123]}""")
+      .repEnum
+      .map(_.value) must be(Seq(123))
+  }
+
+  "booleans" should "reject quoted values as required by recommended ProtoJSON conformance" in {
+    for (value <- Seq("true", "false")) {
+      intercept[JsonFormatException] {
+        JsonFormat.fromJsonString[MyTest](s"""{"optBool": "$value"}""")
+      }
+      JsonFormat
+        .fromJsonString[MyTest](s"""{"optBool": $value}""")
+        .optBool must be(Some(value == "true"))
+    }
+    // Boolean map keys are JSON object keys and therefore remain strings.
+    JsonFormat
+      .fromJsonString[MyTest](
+        """{"boolToString":{"true":"yes","false":"no"}}"""
+      )
+      .boolToString must be(Map(true -> "yes", false -> "no"))
   }
 
   "floats" should "not lose precision" in {

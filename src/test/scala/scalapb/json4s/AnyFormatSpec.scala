@@ -10,6 +10,17 @@ import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.must.Matchers
 
 class AnyFormatSpec extends AnyFlatSpec with Matchers with JavaAssertions {
+  "empty Any" should "round trip as an empty JSON object like Java" in {
+    JsonFormat.fromJsonString[PBAny]("{}") must be(PBAny())
+    JsonFormat.toJsonString(PBAny()) must be("{}")
+    val builder = com.google.protobuf.Any.newBuilder()
+    com.google.protobuf.util.JsonFormat.parser().merge("{}", builder)
+    builder.build() must be(com.google.protobuf.Any.getDefaultInstance)
+    intercept[JsonFormatException] {
+      JsonFormat.fromJsonString[PBAny]("""{"other": 1}""")
+    }
+  }
+
   val RawExample = AnyTest("test")
 
   val RawJson = parse(s"""{"field":"test"}""")
@@ -115,6 +126,24 @@ class AnyFormatSpec extends AnyFlatSpec with Matchers with JavaAssertions {
       Value().withStructValue(
         Struct(fields = Map("foo" -> Value().withNumberValue(1)))
       )
+    )
+
+    ScalaJsonPrinter.toJson(input) must be(optionalAnyJson)
+  }
+
+  "Any" should "serialize a timestamp value" in {
+    val optionalAnyJson = parse("""{
+      "optionalAny": {
+        "@type": "type.googleapis.com/google.protobuf.Timestamp",
+        "value": "1970-01-01T00:00:00Z"
+      }
+    }""")
+
+    val input = ScalaJsonParser.fromJson[AnyContainer](optionalAnyJson)
+
+    input.getOptionalAny
+      .unpack[com.google.protobuf.timestamp.Timestamp] must be(
+      com.google.protobuf.timestamp.Timestamp()
     )
 
     ScalaJsonPrinter.toJson(input) must be(optionalAnyJson)

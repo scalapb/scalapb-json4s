@@ -324,20 +324,21 @@ class Printer private (config: Printer.PrinterConfig) {
                 case PInt(v)     => v.toString
                 case PLong(v)    => v.toString
                 case PString(v)  => v
-                case v =>
+                case v           =>
                   throw new JsonFormatException(s"Unexpected value for key: $v")
               }
-              val value = if (valueDescriptor.protoType.isTypeMessage) {
-                toJson(
-                  x.getFieldByNumber(valueDescriptor.number)
-                    .asInstanceOf[GeneratedMessage]
-                )
-              } else {
-                serializeSingleValue(
-                  valueDescriptor,
-                  x.getField(valueDescriptor)
-                )
-              }
+              val value =
+                if (valueDescriptor.scalaType.isInstanceOf[ScalaType.Message]) {
+                  toJson(
+                    x.getFieldByNumber(valueDescriptor.number)
+                      .asInstanceOf[GeneratedMessage]
+                  )
+                } else {
+                  serializeSingleValue(
+                    valueDescriptor,
+                    x.getField(valueDescriptor)
+                  )
+                }
               key -> value
             }.toSeq: _*)
           )
@@ -379,7 +380,7 @@ class Printer private (config: Printer.PrinterConfig) {
         if (
           config.isIncludingDefaultValueFields ||
           !fd.isOptional ||
-          !fd.file.isProto3 ||
+          fd.hasPresence ||
           (v != JsonFormat.defaultValue(fd)) ||
           fd.containingOneof.isDefined
         ) {
@@ -396,23 +397,28 @@ class Printer private (config: Printer.PrinterConfig) {
       m.companion.asInstanceOf[GeneratedMessageCompanion[A]]
     ) match {
       case Some(f) => f(this, m)
-      case None =>
+      case None    =>
         val b = List.newBuilder[JField]
         val descriptor = m.companion.scalaDescriptor
         b.sizeHint(descriptor.fields.size)
         descriptor.fields.foreach { f =>
-          if (f.asProto.getType != FieldDescriptorProto.Type.TYPE_GROUP) {
-            val name =
-              if (config.isPreservingProtoFieldNames) f.name
-              else JsonFormat.jsonName(f)
-            if (f.protoType.isTypeMessage) {
-              serializeMessageField(f, name, m.getFieldByNumber(f.number), b)
-            } else {
-              serializeNonMessageField(f, name, m.getField(f), b)
-            }
+          val name =
+            if (config.isPreservingProtoFieldNames) f.name
+            else JsonFormat.jsonName(f)
+          if (f.scalaType.isInstanceOf[ScalaType.Message]) {
+            serializeMessageField(f, name, m.getFieldByNumber(f.number), b)
+          } else {
+            serializeNonMessageField(f, name, m.getField(f), b)
           }
         }
-        JObject(b.result())
+        JObject(
+          b.result() ++ ExtensionFormat.print(
+            m,
+            this,
+            config.isFormattingLongAsNumber,
+            config.isFormattingEnumsAsNumber
+          )
+        )
     }
   }
 
@@ -450,7 +456,7 @@ class Printer private (config: Printer.PrinterConfig) {
       case PEnum(e) =>
         config.formatRegistry.getEnumWriter(e.containingEnum) match {
           case Some(writer) => writer(this, e)
-          case None =>
+          case None         =>
             if (config.isFormattingEnumsAsNumber || e.isUnrecognized)
               JInt(e.number)
             else JString(e.name)
@@ -460,11 +466,11 @@ class Printer private (config: Printer.PrinterConfig) {
       case PInt(v)                               => JInt(v)
       case PLong(v)   => formatLong(v, fd.protoType, formattingLongAsNumber)
       case PDouble(v) => JDouble(v)
-      case PFloat(v) =>
+      case PFloat(v)  =>
         if (!v.isNaN && !v.isInfinite) JDecimal(BigDecimal.decimal(v))
         else JDouble(v)
-      case PBoolean(v) => JBool(v)
-      case PString(v)  => JString(v)
+      case PBoolean(v)    => JBool(v)
+      case PString(v)     => JString(v)
       case PByteString(v) =>
         JString(Base64Variants.getDefaultVariant.encode(v.toByteArray))
       case _: PMessage | PRepeated(_) | PEmpty =>
@@ -478,7 +484,8 @@ object Parser {
       isIgnoringOverlappingOneofFields: Boolean,
       mapEntriesAsKeyValuePairs: Boolean,
       formatRegistry: FormatRegistry,
-      typeRegistry: TypeRegistry
+      typeRegistry: TypeRegistry,
+      nestingLimit: Int = 100
   )
 }
 
@@ -528,18 +535,29 @@ class Parser private (config: Parser.ParserConfig) {
   def withTypeRegistry(typeRegistry: TypeRegistry) =
     new Parser(config.copy(typeRegistry = typeRegistry))
 
+  /** Limits nested JSON objects and arrays, counting the root container as one.
+    * This also covers Any, Struct/Value, maps, repeated fields, and ignored
+    * fields.
+    */
+  def withNestingLimit(limit: Int): Parser = {
+    require(limit >= 0, "nesting limit must be non-negative")
+    new Parser(config.copy(nestingLimit = limit))
+  }
+
   def typeRegistry: TypeRegistry = config.typeRegistry
 
   def fromJsonString[A <: GeneratedMessage: GeneratedMessageCompanion](
       str: String
   ): A = {
     import org.json4s.jackson.JsonMethods._
+    ParserLimits.checkString(str, config.nestingLimit)
     fromJson(parse(str, useBigDecimalForDouble = true))
   }
 
   def fromJson[A <: GeneratedMessage: GeneratedMessageCompanion](
       value: JValue
   ): A = {
+    ParserLimits.checkValue(value, config.nestingLimit)
     fromJson(value, false)
   }
 
@@ -547,13 +565,17 @@ class Parser private (config: Parser.ParserConfig) {
       value: JValue,
       skipTypeUrl: Boolean
   )(implicit cmp: GeneratedMessageCompanion[A]): A = {
-    cmp.messageReads.read(fromJsonToPMessage(cmp, value, skipTypeUrl))
+    val message =
+      cmp.messageReads.read(fromJsonToPMessage(cmp, value, skipTypeUrl))
+    ExtensionFormat.restore(cmp, message, value, this)
   }
 
   private def allowNullValueForField(fd: FieldDescriptor): Boolean = {
     fd.scalaType match {
       case ScalaType.Message(t) =>
         t == com.google.protobuf.struct.Value.scalaDescriptor
+      case ScalaType.Enum(t) =>
+        t == com.google.protobuf.struct.NullValue.scalaDescriptor
       case _ => false
     }
   }
@@ -571,7 +593,7 @@ class Parser private (config: Parser.ParserConfig) {
               fd.scalaType.asInstanceOf[ScalaType.Message].descriptor
             val keyDescriptor = mapEntryDesc.findFieldByNumber(1).get
             val valueDescriptor = mapEntryDesc.findFieldByNumber(2).get
-            PRepeated(vals.iterator.map { case (key, jValue) =>
+            PRepeated(vals.iterator.flatMap { case (key, jValue) =>
               val keyObj = keyDescriptor.scalaType match {
                 case ScalaType.Boolean =>
                   PBoolean(java.lang.Boolean.valueOf(key))
@@ -581,21 +603,23 @@ class Parser private (config: Parser.ParserConfig) {
                 case ScalaType.Int    => PInt(java.lang.Integer.valueOf(key))
                 case ScalaType.Long   => PLong(java.lang.Long.valueOf(key))
                 case ScalaType.String => PString(key)
-                case _ =>
+                case _                =>
                   throw new RuntimeException(
                     s"Unsupported type for key for ${fd.name}"
                   )
               }
-              PMessage(
-                Map(
-                  keyDescriptor -> keyObj,
-                  valueDescriptor -> parseSingleValue(
-                    cmp.messageCompanionForFieldNumber(fd.number),
-                    valueDescriptor,
-                    jValue
+              val parsedValue = parseSingleValue(
+                cmp.messageCompanionForFieldNumber(fd.number),
+                valueDescriptor,
+                jValue
+              )
+              if (parsedValue == PEmpty) None
+              else
+                Some(
+                  PMessage(
+                    Map(keyDescriptor -> keyObj, valueDescriptor -> parsedValue)
                   )
                 )
-              )
             }.toVector)
           case _ =>
             throw new JsonFormatException(
@@ -605,7 +629,12 @@ class Parser private (config: Parser.ParserConfig) {
       } else if (fd.isRepeated) {
         value match {
           case JArray(vals) =>
-            PRepeated(vals.map(parseSingleValue(cmp, fd, _)).toVector)
+            PRepeated(
+              vals
+                .map(parseSingleValue(cmp, fd, _))
+                .filterNot(_ == PEmpty)
+                .toVector
+            )
           case _ =>
             throw new JsonFormatException(
               s"Expected an array for repeated field ${fd.name} of ${fd.containingMessage.name}"
@@ -618,28 +647,38 @@ class Parser private (config: Parser.ParserConfig) {
       cmp.asInstanceOf[GeneratedMessageCompanion[GeneratedMessage]]
     ) match {
       case Some(p) => p(this, value).toPMessage
-      case None =>
+      case None    =>
         value match {
           case JObject(fields) =>
             val usedOneofs = mutable.Set[OneofDescriptor]()
+            val usedFields = mutable.Set[FieldDescriptor]()
             val fieldMap = JsonFormat.MemorizedFieldNameMap(cmp.scalaDescriptor)
             val valueMapBuilder = Map.newBuilder[FieldDescriptor, PValue]
             fields.foreach { case (name: String, jValue: JValue) =>
               if (fieldMap.contains(name)) {
                 val fd = fieldMap(name)
+                if (!usedFields.add(fd))
+                  throw new JsonFormatException(s"Duplicate field '${name}'")
                 if (jValue != JNull || allowNullValueForField(fd)) {
-                  fd.containingOneof.foreach(o =>
-                    if (
-                      !config.isIgnoringOverlappingOneofFields && !usedOneofs
-                        .add(o)
-                    ) {
-                      throw new JsonFormatException(
-                        s"Overlapping field '${name}' in oneof"
-                      )
-                    }
-                  )
-                  valueMapBuilder += (fd -> parseValue(fd, jValue))
+                  val parsed = parseValue(fd, jValue)
+                  if (parsed != PEmpty) {
+                    fd.containingOneof.foreach(o =>
+                      if (
+                        !config.isIgnoringOverlappingOneofFields && !usedOneofs
+                          .add(o)
+                      ) {
+                        throw new JsonFormatException(
+                          s"Overlapping field '${name}' in oneof"
+                        )
+                      }
+                    )
+                    valueMapBuilder += (fd -> parsed)
+                  }
                 }
+              } else if (
+                ExtensionFormat.find(cmp, typeRegistry, name).isDefined
+              ) {
+                // Restored from wire fields after normal message conversion.
               } else if (
                 !config.isIgnoringUnknownFields && !(skipTypeUrl && name == "@type")
               ) {
@@ -661,7 +700,7 @@ class Parser private (config: Parser.ParserConfig) {
       value: JValue
   ): Option[EnumValueDescriptor] = {
     def enumValueFromInt(v: Int): Option[EnumValueDescriptor] =
-      if (enumDescriptor.file.isProto3)
+      if (!enumDescriptor.isClosed)
         Some(enumDescriptor.findValueByNumberCreatingIfUnknown(v))
       else
         enumDescriptor.findValueByNumber(v)
@@ -671,10 +710,7 @@ class Parser private (config: Parser.ParserConfig) {
         s"Invalid enum value: $value for enum type: ${enumDescriptor.fullName}"
       )
 
-    def defaultValue =
-      if (config.isIgnoringUnknownFields && enumDescriptor.file.isProto3)
-        enumDescriptor.findValueByNumber(0)
-      else None
+    def defaultValue: Option[EnumValueDescriptor] = None
 
     val res = value match {
       case JDecimal(v) =>
@@ -684,12 +720,13 @@ class Parser private (config: Parser.ParserConfig) {
           case e: ArithmeticException => defaultValue
         }
       case JInt(v) =>
-        enumValueFromInt(v.toInt)
+        if (v.isValidInt) enumValueFromInt(v.toInt) else defaultValue
       case JString(s) =>
         enumDescriptor.values
           .find(_.name == s)
           .orElse {
             try {
+              ParserLimits.checkNumberLength(s.length)
               enumValueFromInt(new java.math.BigDecimal(s).intValueExact)
             } catch {
               case _: ArithmeticException   => None
@@ -983,26 +1020,34 @@ object JsonFormat {
           ) =>
         parseInt64(x)
 
-      case (Type.TYPE_DOUBLE, JDouble(x))     => parseDouble(x.toString)
-      case (Type.TYPE_DOUBLE, JInt(x))        => parseDouble(x.toString)
-      case (Type.TYPE_DOUBLE, JDecimal(x))    => parseDouble(x.toString)
-      case (Type.TYPE_DOUBLE, JString(v))     => parseDouble(v)
-      case (Type.TYPE_FLOAT, JDouble(x))      => parseFloat(x.toString)
-      case (Type.TYPE_FLOAT, JInt(x))         => parseFloat(x.toString)
-      case (Type.TYPE_FLOAT, JDecimal(x))     => parseFloat(x.toString)
-      case (Type.TYPE_FLOAT, JString(v))      => parseFloat(v)
-      case (Type.TYPE_BOOL, JBool(b))         => PBoolean(b)
-      case (Type.TYPE_BOOL, JString("true"))  => PBoolean(true)
-      case (Type.TYPE_BOOL, JString("false")) => PBoolean(false)
-      case (Type.TYPE_STRING, JString(s))     => PString(s)
-      case (Type.TYPE_BYTES, JString(s)) =>
-        PByteString(
-          ByteString.copyFrom(Base64Variants.getDefaultVariant.decode(s))
-        )
+      case (Type.TYPE_DOUBLE, JDouble(x))  => parseDouble(x.toString)
+      case (Type.TYPE_DOUBLE, JInt(x))     => parseDouble(x.toString)
+      case (Type.TYPE_DOUBLE, JDecimal(x)) => parseDouble(x.toString)
+      case (Type.TYPE_DOUBLE, JString(v))  => parseDouble(v)
+      case (Type.TYPE_FLOAT, JDouble(x))   => parseFloat(x.toString)
+      case (Type.TYPE_FLOAT, JInt(x))      => parseFloat(x.toString)
+      case (Type.TYPE_FLOAT, JDecimal(x))  => parseFloat(x.toString)
+      case (Type.TYPE_FLOAT, JString(v))   => parseFloat(v)
+      case (Type.TYPE_BOOL, JBool(b))      => PBoolean(b)
+      case (Type.TYPE_STRING, JString(s))  => PString(s)
+      case (Type.TYPE_BYTES, JString(s))   =>
+        try {
+          PByteString(
+            ByteString.copyFrom(
+              java.util.Base64.getDecoder.decode(
+                s.replace('-', '+').replace('_', '/')
+              )
+            )
+          )
+        } catch {
+          case e: IllegalArgumentException =>
+            throw new JsonFormatException("Invalid Base64 bytes value", e)
+        }
       case _ => onError
     }
 
   def parseBigDecimal(value: String): BigDecimal = {
+    ParserLimits.checkNumberLength(value.length)
     try {
       // JSON doesn't distinguish between integer values and floating point values so "1" and
       // "1.000" are treated as equal in JSON. For this reason we accept floating point values for
@@ -1015,6 +1060,7 @@ object JsonFormat {
   }
 
   def parseInt32(value: String): PValue = {
+    ParserLimits.checkNumberLength(value.length)
     try {
       PInt(value.toInt)
     } catch {
@@ -1029,6 +1075,7 @@ object JsonFormat {
   }
 
   def parseInt64(value: String): PValue = {
+    ParserLimits.checkNumberLength(value.length)
     try {
       PLong(value.toLong)
     } catch {
@@ -1044,6 +1091,7 @@ object JsonFormat {
   }
 
   def parseUint32(value: String): PValue = {
+    ParserLimits.checkNumberLength(value.length)
     try {
       val result = value.toLong
       if (result < 0 || result > 0xffffffffL)
@@ -1053,9 +1101,10 @@ object JsonFormat {
       case e: JsonFormatException => throw e
       case e: Exception           => // Fall through.
     }
-    parseBigDecimal(value).toBigIntExact.map { intVal =>
-      if (intVal < 0 || intVal > 0xffffffffL)
-        throw new JsonFormatException(s"Out of range uint32 value: $value")
+    val decimal = parseBigDecimal(value)
+    if (decimal < 0 || decimal > BigDecimal("4294967295"))
+      throw new JsonFormatException(s"Out of range uint32 value: $value")
+    decimal.toBigIntExact.map { intVal =>
       PInt(intVal.intValue)
     } getOrElse {
       throw new JsonFormatException(s"Not an uint32 value: $value")
@@ -1065,10 +1114,11 @@ object JsonFormat {
   val MAX_UINT64 = BigInt("FFFFFFFFFFFFFFFF", 16)
 
   def parseUint64(value: String): PValue = {
-    parseBigDecimal(value).toBigIntExact.map { intVal =>
-      if (intVal < 0 || intVal > MAX_UINT64) {
-        throw new JsonFormatException(s"Out of range uint64 value: $value")
-      }
+    ParserLimits.checkNumberLength(value.length)
+    val decimal = parseBigDecimal(value)
+    if (decimal < 0 || decimal > BigDecimal(MAX_UINT64))
+      throw new JsonFormatException(s"Out of range uint64 value: $value")
+    decimal.toBigIntExact.map { intVal =>
       PLong(intVal.longValue)
     } getOrElse {
       throw new JsonFormatException(s"Not an uint64 value: $value")
@@ -1080,8 +1130,9 @@ object JsonFormat {
       case "NaN"       => PDouble(Double.NaN)
       case "Infinity"  => PDouble(Double.PositiveInfinity)
       case "-Infinity" => PDouble(Double.NegativeInfinity)
-      case v =>
+      case v           =>
         try {
+          ParserLimits.checkNumberLength(v.length)
           val bd = new java.math.BigDecimal(v)
           if (bd.compareTo(MAX_DOUBLE) > 0 || bd.compareTo(MIN_DOUBLE) < 0) {
             throw new JsonFormatException("Out of range double value: " + v)
@@ -1089,7 +1140,7 @@ object JsonFormat {
           PDouble(bd.doubleValue)
         } catch {
           case e: JsonFormatException => throw e
-          case e: Exception =>
+          case e: Exception           =>
             throw new JsonFormatException("Not a double value: " + v)
         }
     }
@@ -1099,8 +1150,9 @@ object JsonFormat {
       case "NaN"       => PFloat(Float.NaN)
       case "Infinity"  => PFloat(Float.PositiveInfinity)
       case "-Infinity" => PFloat(Float.NegativeInfinity)
-      case v =>
+      case v           =>
         try {
+          ParserLimits.checkNumberLength(v.length)
           val value = java.lang.Double.parseDouble(v)
           if (
             (value > Float.MaxValue * (1.0 + EPSILON)) ||
@@ -1111,7 +1163,7 @@ object JsonFormat {
           PFloat(value.toFloat)
         } catch {
           case e: JsonFormatException => throw e
-          case e: Exception =>
+          case e: Exception           =>
             throw new JsonFormatException("Not a float value: " + v)
         }
     }
