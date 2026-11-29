@@ -479,6 +479,28 @@ class Printer private (config: Printer.PrinterConfig) {
 }
 
 object Parser {
+  // Keep path data separate from the rendered message so nested failures only
+  // render the diagnostic prefix once. Each wrapper retains its original cause.
+  private class FieldParsingException(
+      val path: String,
+      val reason: String,
+      cause: JsonFormatException
+  ) extends JsonFormatException(s"Failed parsing field $path: $reason", cause)
+
+  private def atPath[A](segment: => String)(parse: => A): A =
+    try parse
+    catch {
+      case ex: FieldParsingException =>
+        val separator = if (ex.path.startsWith("[")) "" else "."
+        throw new FieldParsingException(
+          segment + separator + ex.path,
+          ex.reason,
+          ex
+        )
+      case ex: JsonFormatException =>
+        throw new FieldParsingException(segment, ex.getMessage, ex)
+    }
+
   private final case class ParserConfig(
       isIgnoringUnknownFields: Boolean,
       isIgnoringOverlappingOneofFields: Boolean,
@@ -608,11 +630,15 @@ class Parser private (config: Parser.ParserConfig) {
                     s"Unsupported type for key for ${fd.name}"
                   )
               }
-              val parsedValue = parseSingleValue(
-                cmp.messageCompanionForFieldNumber(fd.number),
-                valueDescriptor,
-                jValue
-              )
+              val parsedValue = Parser.atPath(
+                "[" + org.json4s.jackson.JsonMethods.compact(JString(key)) + "]"
+              ) {
+                parseSingleValue(
+                  cmp.messageCompanionForFieldNumber(fd.number),
+                  valueDescriptor,
+                  jValue
+                )
+              }
               if (parsedValue == PEmpty) None
               else
                 Some(
@@ -630,8 +656,12 @@ class Parser private (config: Parser.ParserConfig) {
         value match {
           case JArray(vals) =>
             PRepeated(
-              vals
-                .map(parseSingleValue(cmp, fd, _))
+              vals.zipWithIndex
+                .map { case (element, index) =>
+                  Parser.atPath(s"[$index]") {
+                    parseSingleValue(cmp, fd, element)
+                  }
+                }
                 .filterNot(_ == PEmpty)
                 .toVector
             )
@@ -660,7 +690,7 @@ class Parser private (config: Parser.ParserConfig) {
                 if (!usedFields.add(fd))
                   throw new JsonFormatException(s"Duplicate field '${name}'")
                 if (jValue != JNull || allowNullValueForField(fd)) {
-                  val parsed = parseValue(fd, jValue)
+                  val parsed = Parser.atPath(fd.name) { parseValue(fd, jValue) }
                   if (parsed != PEmpty) {
                     fd.containingOneof.foreach(o =>
                       if (
@@ -690,7 +720,9 @@ class Parser private (config: Parser.ParserConfig) {
 
             PMessage(valueMapBuilder.result())
           case _ =>
-            throw new JsonFormatException(s"Expected an object for ${cmp.scalaDescriptor.fullName}, found ${value}")
+            throw new JsonFormatException(
+              s"Expected an object for ${cmp.scalaDescriptor.fullName}, found ${value}"
+            )
         }
     }
   }
@@ -760,19 +792,11 @@ class Parser private (config: Parser.ParserConfig) {
         res.fold[PValue](PEmpty)(PEnum.apply)
       }
       case ScalaType.Message(md) =>
-        try {
-          fromJsonToPMessage(
-            containerCompanion.messageCompanionForFieldNumber(fd.number),
-            value,
-            false
-          )
-        } catch {
-          case ex: JsonFormatException =>
-            throw new JsonFormatException(
-              s"Failed parsing field ${fd.name}: ${ex.getMessage}",
-              ex
-            )
-        }
+        fromJsonToPMessage(
+          containerCompanion.messageCompanionForFieldNumber(fd.number),
+          value,
+          false
+        )
       case st =>
         JsonFormat.parsePrimitive(
           fd.protoType,

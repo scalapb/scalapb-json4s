@@ -5,6 +5,10 @@ its last common commit with `0.12.x`, `2afe38f` (2023-11-23).
 
 ## Unreleased — 1.0.x (master)
 
+- Include a single nested field path in JSON parsing errors, with repeated-element
+  indexes and map keys, and name the expected message type for non-object values.
+  Error text changes; accepted inputs are unchanged and original causes are retained.
+
 ## 1.0.0-alpha.4
 
 Requires ScalaPB `1.0.0-alpha.8` (generator and runtime), protobuf-java 4.36.2.

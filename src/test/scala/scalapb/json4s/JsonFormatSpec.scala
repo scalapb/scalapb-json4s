@@ -462,7 +462,7 @@ class JsonFormatSpec
         """{"optMessage": 39}"""
       )
     }
-    jsonFormatException.getMessage must be (
+    jsonFormatException.getMessage must be(
       "Failed parsing field opt_message: Expected an object for jsontest.MyTest, found JInt(39)"
     )
   }
