@@ -14,7 +14,7 @@ Questions: https://groups.google.com/forum/#!forum/scalapb
 ### Requirements
 
 Scala 2.12 and 2.13 require Java 8 or newer. Scala 3.3 LTS requires Java 11 or
-newer. Pair scalapb-json4s 1.0.0-RC1 with ScalaPB 1.0.0-RC1 for both code
+newer. Pair scalapb-json4s 1.0.0 with ScalaPB 1.0.0 for both code
 generation and runtime. This release uses protobuf-java 4.37.0 and json4s 4.1.1.
 
 Build with JDK 11 or newer. Both Scala and Java compilation use explicit release

@@ -5,6 +5,12 @@ its last common commit with `0.12.x`, `2afe38f` (2023-11-23).
 
 ## Unreleased — 1.0.x (master)
 
+## 1.0.0
+
+Use ScalaPB `1.0.0` for generation and runtime. This stable release includes
+Protobuf 37 enum JSON names and the error reporting improvements listed in
+`1.0.0-RC1` below.
+
 ## 1.0.0-RC1
 
 Pair with ScalaPB `1.0.0-RC1` for both generation and runtime. This build uses
