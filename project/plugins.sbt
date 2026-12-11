@@ -1,6 +1,6 @@
 addSbtPlugin("com.github.sbt" % "sbt-pgp" % "2.4.0")
 
-addSbtPlugin("com.thesamet" % "sbt-protoc" % "1.1.0-RC3")
+addSbtPlugin("com.thesamet" % "sbt-protoc" % "1.1.0")
 libraryDependencies += "com.thesamet.scalapb" %% "compilerplugin" %
   sys.props.getOrElse("scalapb.version", "1.0.0-alpha.8")
 
