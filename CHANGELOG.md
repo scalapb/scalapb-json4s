@@ -5,6 +5,11 @@ its last common commit with `0.12.x`, `2afe38f` (2023-11-23).
 
 ## Unreleased — 1.0.x (master)
 
+## 1.0.0-RC1
+
+Pair with ScalaPB `1.0.0-RC1` for both generation and runtime. This build uses
+protobuf-java `4.37.0` and supports Scala 2.12, 2.13 and 3.
+
 - Honor custom enum JSON names from Protobuf 37. Printing uses the schema's
   JSON name. Parsing accepts the declared enum name, custom JSON name, and
   supported numeric values. Use the matching ScalaPB generator and runtime.

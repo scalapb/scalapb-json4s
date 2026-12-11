@@ -4,7 +4,7 @@ Json Formatting for ScalaPB
 This little library provides conversion methods between ScalaPB messages
 and JSON.
 
-[Documentation is here](http://scalapb.github.io/json.html)
+[ScalaPB JSON guide](https://scalapb.github.io/docs/json/)
 
 Bugs: https://github.com/scalapb/ScalaPB/issues/
 
@@ -13,17 +13,16 @@ Questions: https://groups.google.com/forum/#!forum/scalapb
 
 ### Requirements
 
-Scala 2.12/2.13 require Java 8 or newer; Scala 3.3 LTS requires Java 11 or
-newer. These minimums include the runtime dependencies: [ScalaPB 1.0.0-alpha.6](https://github.com/scalapb/ScalaPB/blob/v1.0.0-alpha.6/project/BuildHelper.scala)
-and json4s 4.1.1 target Java 8 for Scala 2 and Java 11 for Scala 3.
-[Protobuf Java 4.36.2 still targets Java 8](https://github.com/protocolbuffers/protobuf/blob/v36.2/java/pom.xml).
+Scala 2.12 and 2.13 require Java 8 or newer. Scala 3.3 LTS requires Java 11 or
+newer. Pair scalapb-json4s 1.0.0-RC1 with ScalaPB 1.0.0-RC1 for both code
+generation and runtime. This release uses protobuf-java 4.37.0 and json4s 4.1.1.
 
 Build with JDK 11 or newer. Both Scala and Java compilation use explicit release
 targets (8 for Scala 2, 11 for Scala 3) to constrain bytecode and JDK API usage.
 Validate all three Scala versions on JDK 11 and 21, and the Scala 2 artifacts on
 Java 8; a release target alone does not verify runtime compatibility.
 
-MiMa checks master against the published `1.0.0-alpha.2` artifacts for all three
+MiMa checks master against the published `1.0.0-alpha.4` artifacts for all three
 Scala versions. For the `0.12.x` maintenance line, the corresponding last-release
 baseline is `0.12.3`; that line retains protobuf 3 and json4s 4.0.x. Compatibility
 across dependency major versions is not implied by a successful MiMa check of
