@@ -1,9 +1,14 @@
 edition = "2023";
 package jsontest;
+import "google/protobuf/json_enumvalue_options.proto";
 message EditionJson {
   int32 implicit_value = 1 [features.field_presence = IMPLICIT];
   int32 explicit_value = 2;
-  enum Open { ZERO = 0; ONE = 1; }
+  enum Open {
+    ZERO = 0;
+    ONE = 1 [(pb.enumvalue.json).string = "wireOne"];
+    EMPTY_NAME = 2 [(pb.enumvalue.json).string = ""];
+  }
   enum Closed { option features.enum_type = CLOSED; CLOSED_ZERO = 0; CLOSED_ONE = 1; }
   Open open = 3;
   Closed closed = 4;

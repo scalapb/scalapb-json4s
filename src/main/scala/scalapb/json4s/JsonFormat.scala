@@ -459,7 +459,7 @@ class Printer private (config: Printer.PrinterConfig) {
           case None         =>
             if (config.isFormattingEnumsAsNumber || e.isUnrecognized)
               JInt(e.number)
-            else JString(e.name)
+            else JString(e.jsonName)
         }
       case PInt(v) if fd.protoType.isTypeUint32  => JInt(unsignedInt(v))
       case PInt(v) if fd.protoType.isTypeFixed32 => JInt(unsignedInt(v))
@@ -756,6 +756,7 @@ class Parser private (config: Parser.ParserConfig) {
       case JString(s) =>
         enumDescriptor.values
           .find(_.name == s)
+          .orElse(enumDescriptor.values.reverseIterator.find(_.jsonName == s))
           .orElse {
             try {
               ParserLimits.checkNumberLength(s.length)

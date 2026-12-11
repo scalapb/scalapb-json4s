@@ -22,6 +22,19 @@ class EditionsSpec extends AnyFlatSpec with Matchers {
     }
   }
 
+  it should "print custom enum JSON names and parse both JSON and declared names" in {
+    for ((enumValue, jsonName) <- Seq(EditionJson.Open.ONE -> "wireOne", EditionJson.Open.EMPTY_NAME -> "")) {
+      val value = EditionJson(open = Some(enumValue))
+      val json = JObject(List("open" -> JString(jsonName)))
+      JsonFormat.toJson(value) mustBe json
+      JsonFormat.fromJson[EditionJson](json) mustBe value
+      JsonFormat.fromJson[EditionJson](JObject(List("open" -> JString(enumValue.name)))) mustBe value
+      val java = EditionJson.toJavaProto(value)
+      val javaJson = com.google.protobuf.util.JsonFormat.printer().print(java)
+      org.json4s.jackson.JsonMethods.parse(javaJson) mustBe json
+    }
+  }
+
   it should "round trip DELIMITED messages as JSON objects" in {
     val value =
       EditionJson(payload = Some(EditionJson.Payload(value = Some(7))))

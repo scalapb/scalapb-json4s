@@ -5,6 +5,10 @@ its last common commit with `0.12.x`, `2afe38f` (2023-11-23).
 
 ## Unreleased — 1.0.x (master)
 
+- Honor custom enum JSON names from Protobuf 37. Printing uses the schema's
+  JSON name. Parsing accepts the declared enum name, custom JSON name, and
+  supported numeric values. Use the matching ScalaPB generator and runtime.
+
 - Include a single nested field path in JSON parsing errors, with repeated-element
   indexes and map keys, and name the expected message type for non-object values.
   Error text changes; accepted inputs are unchanged and original causes are retained.

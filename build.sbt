@@ -15,7 +15,7 @@ javaRelease := (if (scalaBinaryVersion.value == "3") "11" else "8")
 scalacOptions += s"-release:${javaRelease.value}"
 javacOptions ++= Seq("--release", javaRelease.value)
 
-val protobufJava = "com.google.protobuf" % "protobuf-java" % "4.36.2"
+val protobufJava = "com.google.protobuf" % "protobuf-java" % "4.37.0"
 
 libraryDependencies ++= Seq(
   "com.thesamet.scalapb" %% "scalapb-runtime" % scalapbVersion,
