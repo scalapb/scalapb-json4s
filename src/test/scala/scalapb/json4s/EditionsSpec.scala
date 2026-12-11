@@ -32,12 +32,19 @@ class EditionsSpec extends AnyFlatSpec with Matchers {
   }
 
   "Edition 2026 enum JSON names" should "print custom enum JSON names and parse both JSON and declared names" in {
-    for ((enumValue, jsonName) <- Seq(EnumJson.Open.OPEN_ONE -> "wireOne", EnumJson.Open.OPEN_EMPTY_NAME -> "")) {
+    for (
+      (enumValue, jsonName) <- Seq(
+        EnumJson.Open.OPEN_ONE -> "wireOne",
+        EnumJson.Open.OPEN_EMPTY_NAME -> ""
+      )
+    ) {
       val value = EnumJson(open = Some(enumValue))
       val json = JObject(List("open" -> JString(jsonName)))
       JsonFormat.toJson(value) mustBe json
       JsonFormat.fromJson[EnumJson](json) mustBe value
-      JsonFormat.fromJson[EnumJson](JObject(List("open" -> JString(enumValue.name)))) mustBe value
+      JsonFormat.fromJson[EnumJson](
+        JObject(List("open" -> JString(enumValue.name)))
+      ) mustBe value
       val java = EnumJson.toJavaProto(value)
       val javaJson = com.google.protobuf.util.JsonFormat.printer().print(java)
       org.json4s.jackson.JsonMethods.parse(javaJson) mustBe json
