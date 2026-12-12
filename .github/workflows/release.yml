@@ -31,11 +31,7 @@ jobs:
         with:
           java-version: 11
           distribution: temurin
-          cache: sbt
-          cache-dependency-path: |
-            **/*.sbt
-            project/build.properties
-            .scalafmt.conf
+      - uses: scalapb/.github/sbt-dependencies@7cdc55731ac800b260bc5a17a8fb78ebfa3dba27
       - uses: sbt/setup-sbt@v1
       # sbt-ci-release imports PGP_SECRET itself.
       - name: Publish
