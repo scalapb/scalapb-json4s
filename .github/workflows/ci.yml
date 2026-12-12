@@ -41,11 +41,9 @@ jobs:
           java-version: ${{ matrix.java == 8 && 11 || matrix.java }}
           distribution: temurin
           architecture: x64
-          cache: sbt
-          cache-dependency-path: |
-            **/*.sbt
-            project/build.properties
-            .scalafmt.conf
+      - uses: scalapb/.github/sbt-dependencies@7cdc55731ac800b260bc5a17a8fb78ebfa3dba27
+        with:
+          scope: tests-${{ matrix.java == 8 && 'scala2' || 'all' }}
       - uses: sbt/setup-sbt@v1
       # Build with JDK 11 (--release); execute Scala 2 tests on Java 8.
       # Java 8 cannot read the argument files used by newer sbt versions.
@@ -82,11 +80,9 @@ jobs:
         with:
           java-version: 11
           distribution: temurin
-          cache: sbt
-          cache-dependency-path: |
-            **/*.sbt
-            project/build.properties
-            .scalafmt.conf
+      - uses: scalapb/.github/sbt-dependencies@7cdc55731ac800b260bc5a17a8fb78ebfa3dba27
+        with:
+          scope: format
       - uses: sbt/setup-sbt@v1
       - name: Check formatting
         run: sbt scalafmtCheckAll scalafmtSbtCheck
