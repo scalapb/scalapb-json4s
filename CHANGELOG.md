@@ -5,6 +5,12 @@ its last common commit with `0.12.x`, `2afe38f` (2023-11-23).
 
 ## Unreleased — 1.0.x (master)
 
+- Reject non-ASCII digits in quoted ProtoJSON numbers. Use ASCII digits in numeric
+  strings, including exponents.
+- Reject invalid ProtoJSON timestamps, including invalid calendar dates and
+  offsets, variable-width date and time components, and more than nine
+  fractional digits.
+
 ## 1.0.0
 
 Use ScalaPB `1.0.0` for generation and runtime. This stable release includes

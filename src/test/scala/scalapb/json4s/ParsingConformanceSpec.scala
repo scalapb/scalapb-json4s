@@ -2,7 +2,16 @@ package scalapb.json4s
 
 import com.google.protobuf.ByteString
 import com.google.protobuf.struct.NullValue
-import com.google.protobuf.wrappers.{BoolValue, BytesValue}
+import com.google.protobuf.wrappers.{
+  BoolValue,
+  BytesValue,
+  DoubleValue,
+  FloatValue,
+  Int32Value,
+  Int64Value,
+  UInt32Value,
+  UInt64Value
+}
 import jsontest.oneof.OneOf
 import jsontest.test.MyEnum
 import jsontest.test.MyTest
@@ -48,6 +57,35 @@ class ParsingConformanceSpec extends AnyFlatSpec with Matchers {
     }
     JsonFormat.fromJsonString[BoolValue]("true").value must be(true)
     JsonFormat.fromJsonString[BoolValue]("false").value must be(false)
+  }
+
+  "Quoted number parsing" should "require ASCII digits in scalar wrappers" in {
+    for (number <- Seq("١٢", "１２", "1.٢", "1e２")) {
+      val json = s""""$number""""
+      intercept[JsonFormatException](
+        JsonFormat.fromJsonString[Int32Value](json)
+      )
+      intercept[JsonFormatException](
+        JsonFormat.fromJsonString[Int64Value](json)
+      )
+      intercept[JsonFormatException](
+        JsonFormat.fromJsonString[UInt32Value](json)
+      )
+      intercept[JsonFormatException](
+        JsonFormat.fromJsonString[UInt64Value](json)
+      )
+      intercept[JsonFormatException](
+        JsonFormat.fromJsonString[FloatValue](json)
+      )
+      intercept[JsonFormatException](
+        JsonFormat.fromJsonString[DoubleValue](json)
+      )
+    }
+    JsonFormat.fromJsonString[Int64Value](""""1.2e2"""").value must be(120L)
+    JsonFormat.fromJsonString[DoubleValue](""""1.2e-2"""").value must be(0.012)
+    JsonFormat.fromJsonString[DoubleValue](""""Infinity"""").value must be(
+      Double.PositiveInfinity
+    )
   }
 
   "Enum formatters" should "support application-defined JSON names independently of Edition 2026" in {
