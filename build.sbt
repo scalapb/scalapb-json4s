@@ -15,7 +15,7 @@ javaRelease := (if (scalaBinaryVersion.value == "3") "11" else "8")
 scalacOptions += s"-release:${javaRelease.value}"
 javacOptions ++= Seq("--release", javaRelease.value)
 
-val protobufJava = "com.google.protobuf" % "protobuf-java" % "4.36.2"
+val protobufJava = "com.google.protobuf" % "protobuf-java" % "4.37.0"
 
 libraryDependencies ++= Seq(
   "com.thesamet.scalapb" %% "scalapb-runtime" % scalapbVersion,
@@ -41,5 +41,5 @@ lazy val root = (project in file("."))
 
 // Last published release on master's 1.0 line (available for every Scala version).
 mimaPreviousArtifacts := Set(
-  "com.thesamet.scalapb" %% "scalapb-json4s" % "1.0.0-alpha.2"
+  "com.thesamet.scalapb" %% "scalapb-json4s" % "1.0.0-alpha.4"
 )

@@ -1,9 +1,13 @@
 name: CI
 
 on:
-  # PR events cover feature branches; avoid running the same matrix twice.
+  # Run release-candidate pushes and validate feature branches through PR events.
   push:
-    branches: [master, 0.12.x]
+    branches:
+      - master
+      - 0.12.x
+      - codex/json4s-1.0-rc1-candidate
+      - codex/json4s-1.0-candidate
   pull_request:
   workflow_call:
 

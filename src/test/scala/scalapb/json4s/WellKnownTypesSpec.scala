@@ -78,6 +78,43 @@ class WellKnownTypesSpec extends AnyFlatSpec with Matchers {
     ) must be("1970-01-01T08:12:00.010Z")
   }
 
+  it should "reject invalid dates, times, offsets, and fractions in ProtoJSON" in {
+    val invalidTimestamps = Seq(
+      "0000-01-01T00:00:00Z",
+      "02016-01-01T00:00:00Z",
+      "2016-9-01T00:00:00Z",
+      "2016-09-1T00:00:00Z",
+      "2016-00-01T00:00:00Z",
+      "2016-04-31T00:00:00Z",
+      "2015-02-29T00:00:00Z",
+      "2016-09-01T24:00:00Z",
+      "2016-09-01T00:60:00Z",
+      "2016-09-01T00:00:60Z",
+      "2016-09-01T00:00:00+24:00",
+      "2016-09-01T00:00:00-00:60",
+      "2016-09-01T00:00:00+1:00",
+      "2016-09-01T00:00:00.Z",
+      "2016-09-01T00:00:00.1234567890Z",
+      "2016-09-01T00:00:00.١Z",
+      "2016-09-01T00:00:00Zextra",
+      "0001-01-01T00:00:00+00:01"
+    )
+    for (value <- invalidTimestamps) {
+      withClue(value + " ") {
+        intercept[JsonFormatException] {
+          JsonFormat.fromJsonString[WellKnownTest](
+            s"""{"timestamp":"$value"}"""
+          )
+        }
+      }
+    }
+    val valid = """{"timestamp":"2000-02-29T00:00:00.1+23:59"}"""
+    val parsed = JsonFormat.fromJsonString[WellKnownTest](valid)
+    Timestamps.writeTimestamp(parsed.getTimestamp) must be(
+      "2000-02-28T00:01:00.100Z"
+    )
+  }
+
   "timestamp" should "serialize and parse correctly" in {
     val timestampJson = """{
                           |  "timestamp": "2016-09-16T12:35:24.375123456Z"

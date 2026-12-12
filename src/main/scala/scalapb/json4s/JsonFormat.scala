@@ -459,7 +459,7 @@ class Printer private (config: Printer.PrinterConfig) {
           case None         =>
             if (config.isFormattingEnumsAsNumber || e.isUnrecognized)
               JInt(e.number)
-            else JString(e.name)
+            else JString(e.jsonName)
         }
       case PInt(v) if fd.protoType.isTypeUint32  => JInt(unsignedInt(v))
       case PInt(v) if fd.protoType.isTypeFixed32 => JInt(unsignedInt(v))
@@ -756,6 +756,7 @@ class Parser private (config: Parser.ParserConfig) {
       case JString(s) =>
         enumDescriptor.values
           .find(_.name == s)
+          .orElse(enumDescriptor.values.reverseIterator.find(_.jsonName == s))
           .orElse {
             try {
               ParserLimits.checkNumberLength(s.length)
@@ -827,7 +828,12 @@ object JsonFormat {
       (t: Timestamp) => JString(Timestamps.writeTimestamp(t)),
       jv =>
         jv match {
-          case JString(str) => Timestamps.parseTimestamp(str)
+          case JString(str) =>
+            try Timestamps.parseTimestamp(str)
+            catch {
+              case e: Exception =>
+                throw new JsonFormatException("Invalid timestamp", e)
+            }
           case _ => throw new JsonFormatException("Expected a string.")
         }
     )
@@ -1070,8 +1076,16 @@ object JsonFormat {
       case _ => onError
     }
 
-  def parseBigDecimal(value: String): BigDecimal = {
+  private def checkNumericLiteral(value: String): Unit = {
     ParserLimits.checkNumberLength(value.length)
+    if (value.exists(_ > '\u007f'))
+      throw new JsonFormatException(
+        "Numeric literals must contain only ASCII characters"
+      )
+  }
+
+  def parseBigDecimal(value: String): BigDecimal = {
+    checkNumericLiteral(value)
     try {
       // JSON doesn't distinguish between integer values and floating point values so "1" and
       // "1.000" are treated as equal in JSON. For this reason we accept floating point values for
@@ -1084,7 +1098,7 @@ object JsonFormat {
   }
 
   def parseInt32(value: String): PValue = {
-    ParserLimits.checkNumberLength(value.length)
+    checkNumericLiteral(value)
     try {
       PInt(value.toInt)
     } catch {
@@ -1099,7 +1113,7 @@ object JsonFormat {
   }
 
   def parseInt64(value: String): PValue = {
-    ParserLimits.checkNumberLength(value.length)
+    checkNumericLiteral(value)
     try {
       PLong(value.toLong)
     } catch {
@@ -1115,7 +1129,7 @@ object JsonFormat {
   }
 
   def parseUint32(value: String): PValue = {
-    ParserLimits.checkNumberLength(value.length)
+    checkNumericLiteral(value)
     try {
       val result = value.toLong
       if (result < 0 || result > 0xffffffffL)
@@ -1138,7 +1152,6 @@ object JsonFormat {
   val MAX_UINT64 = BigInt("FFFFFFFFFFFFFFFF", 16)
 
   def parseUint64(value: String): PValue = {
-    ParserLimits.checkNumberLength(value.length)
     val decimal = parseBigDecimal(value)
     if (decimal < 0 || decimal > BigDecimal(MAX_UINT64))
       throw new JsonFormatException(s"Out of range uint64 value: $value")
@@ -1156,7 +1169,7 @@ object JsonFormat {
       case "-Infinity" => PDouble(Double.NegativeInfinity)
       case v           =>
         try {
-          ParserLimits.checkNumberLength(v.length)
+          checkNumericLiteral(v)
           val bd = new java.math.BigDecimal(v)
           if (bd.compareTo(MAX_DOUBLE) > 0 || bd.compareTo(MIN_DOUBLE) < 0) {
             throw new JsonFormatException("Out of range double value: " + v)
@@ -1176,7 +1189,7 @@ object JsonFormat {
       case "-Infinity" => PFloat(Float.NegativeInfinity)
       case v           =>
         try {
-          ParserLimits.checkNumberLength(v.length)
+          checkNumericLiteral(v)
           val value = java.lang.Double.parseDouble(v)
           if (
             (value > Float.MaxValue * (1.0 + EPSILON)) ||
